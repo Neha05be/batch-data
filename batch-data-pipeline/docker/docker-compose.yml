@@ -1,0 +1,70 @@
+services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: kafka
+    depends_on:
+      - zookeeper
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENERS: PLAINTEXT://:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    ports:
+      - "9092:9092"
+
+  spark-master:
+    image: bitnami/spark:3.5
+    container_name: spark-master
+    platform: linux/amd64
+    environment:
+      SPARK_MODE: master
+      SPARK_RPC_AUTHENTICATION_ENABLED: "no"
+      SPARK_RPC_ENCRYPTION_ENABLED: "no"
+      SPARK_LOCAL_STORAGE_ENCRYPTION_ENABLED: "no"
+      SPARK_SSL_ENABLED: "no"
+    ports:
+      - "8080:8080"
+      - "7077:7077"
+
+  spark-worker:
+    image: bitnami/spark:3.5
+    container_name: spark-worker
+    platform: linux/amd64
+    environment:
+      SPARK_MODE: worker
+      SPARK_MASTER_URL: spark://spark-master:7077
+    depends_on:
+      - spark-master
+
+  spark-producer:
+    image: bitnami/spark:3.5
+    container_name: spark-producer
+    platform: linux/amd64
+    volumes:
+      - ../spark-jobs:/opt/spark-jobs
+    working_dir: /opt/spark-jobs
+    command: python producer.py
+    depends_on:
+      - kafka
+
+  spark-job:
+    image: bitnami/spark:3.5
+    container_name: spark-job
+    platform: linux/amd64
+    volumes:
+      - ../spark-jobs:/opt/spark-jobs
+    working_dir: /opt/spark-jobs
+    command: spark-submit --master spark://spark-master:7077 process_aggregate.py
+    depends_on:
+      - spark-master
+      - kafka
